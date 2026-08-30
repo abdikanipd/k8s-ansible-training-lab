@@ -15,132 +15,61 @@
           - "Application: {{ training_app_name }}"
           - "Replicas: {{ training_app_replicas }}"
           - "Image: {{ training_app_image }}"
-          - "Database service: {{ postgres_cluster_name }}-rw"
           - "Database: {{ postgres_database }}"
+          - "Database service: {{ postgres_cluster_name }}-rw"
 
-    - name: Deploy training application
+    - name: Validate GitHub configuration
+      ansible.builtin.assert:
+        that:
+          - github_username == "abdikanipd"
+          - training_app_replicas | int == 1
+        fail_msg: "Check application variables in group_vars/all.yml."
+
+    - name: Render training application manifest
+      ansible.builtin.template:
+        src: "../templates/training-app.yml.j2"
+        dest: "/tmp/training-app.yml"
+        mode: "0644"
+
+    - name: Verify rendered replica count
+      ansible.builtin.command:
+        cmd: >-
+          grep -m1 -E '^[[:space:]]*replicas:'
+          /tmp/training-app.yml
+      register: rendered_app_replicas
+      changed_when: false
+
+    - name: Display rendered replicas
+      ansible.builtin.debug:
+        var: rendered_app_replicas.stdout
+
+    - name: Apply training application
       kubernetes.core.k8s:
         kubeconfig: "{{ kubeconfig_path }}"
         state: present
+        src: "/tmp/training-app.yml"
 
-        definition:
-
-          apiVersion: apps/v1
-          kind: Deployment
-
-          metadata:
-            name: "{{ training_app_name }}"
-            namespace: "{{ k8s_namespace }}"
-
-            labels:
-              app: "{{ training_app_name }}"
-              project: abdikani-training-lab
-              managed-by: ansible
-
-          spec:
-
-            replicas: "{{ training_app_replicas | int }}"
-
-            selector:
-              matchLabels:
-                app: "{{ training_app_name }}"
-
-            template:
-
-              metadata:
-                labels:
-                  app: "{{ training_app_name }}"
-
-              spec:
-
-                containers:
-
-                  - name: training-app
-
-                    image: "{{ training_app_image }}"
-
-                    imagePullPolicy: Always
-
-                    ports:
-
-                      - name: http
-                        containerPort: 8000
-
-                    env:
-
-                      - name: DB_HOST
-                        value: "{{ postgres_cluster_name }}-rw"
-
-                      - name: DB_PORT
-                        value: "5432"
-
-                      - name: DB_NAME
-                        value: "{{ postgres_database }}"
-
-                      - name: DB_USER
-                        value: "{{ postgres_app_user }}"
-
-                      - name: DB_PASSWORD
-                        valueFrom:
-                          secretKeyRef:
-                            name: training-db-app-secret
-                            key: password
-
-                    readinessProbe:
-                      httpGet:
-                        path: /healthz
-                        port: 8000
-
-                      initialDelaySeconds: 5
-                      periodSeconds: 5
-                      timeoutSeconds: 3
-
-                    livenessProbe:
-                      httpGet:
-                        path: /healthz
-                        port: 8000
-
-                      initialDelaySeconds: 20
-                      periodSeconds: 10
-                      timeoutSeconds: 3
-
-                    resources:
-
-                      requests:
-                        cpu: "50m"
-                        memory: "64Mi"
-
-                      limits:
-                        cpu: "500m"
-                        memory: "256Mi"
-
-    - name: Create training application service
-      kubernetes.core.k8s:
+    - name: Wait for application deployment
+      kubernetes.core.k8s_info:
         kubeconfig: "{{ kubeconfig_path }}"
-        state: present
+        api_version: apps/v1
+        kind: Deployment
+        namespace: "{{ k8s_namespace }}"
+        name: "{{ training_app_name }}"
+      register: training_app_status
+      until:
+        - training_app_status.resources | length == 1
+        - >
+          (training_app_status.resources[0].status.availableReplicas
+          | default(0)
+          | int)
+          ==
+          (training_app_replicas | int)
+      retries: 60
+      delay: 5
 
-        definition:
-
-          apiVersion: v1
-          kind: Service
-
-          metadata:
-            name: "{{ training_app_name }}"
-            namespace: "{{ k8s_namespace }}"
-
-            labels:
-              app: "{{ training_app_name }}"
-              managed-by: ansible
-
-          spec:
-
-            selector:
-              app: "{{ training_app_name }}"
-
-            ports:
-
-              - name: http
-                port: 8000
-                targetPort: 8000
-
-            type: ClusterIP
+    - name: Training application deployment complete
+      ansible.builtin.debug:
+        msg: >-
+          Training application is ready with
+          {{ training_app_replicas }} replica.

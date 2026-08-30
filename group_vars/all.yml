@@ -50,3 +50,4 @@ training_app_image: "ghcr.io/{{ github_username }}/abdikani-training-app:latest"
 # ---------------------------------------------------------
 
 nginx_replicas: 2
+nginx_node_port: 30081
