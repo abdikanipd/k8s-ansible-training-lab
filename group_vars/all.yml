@@ -1,0 +1,52 @@
+---
+# =========================================================
+# Abdikani Kubernetes Training Lab
+# Global Ansible variables
+# =========================================================
+
+# Kubernetes
+k8s_namespace: "abdikani"
+kubeconfig_path: "/home/abdikani_mohamoud/.kube/config"
+
+# ---------------------------------------------------------
+# CloudNativePG
+# ---------------------------------------------------------
+
+cnpg_version: "1.30.0"
+
+cnpg_operator_url: "https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.30/releases/cnpg-1.30.0.yaml"
+
+# ---------------------------------------------------------
+# PostgreSQL
+# ---------------------------------------------------------
+
+postgres_cluster_name: "training-db"
+
+postgres_instances: 2
+
+postgres_database: "trainingdb"
+
+postgres_app_user: "training_app"
+
+postgres_storage_class: "local-path"
+
+postgres_storage_size: "2Gi"
+
+# ---------------------------------------------------------
+# Training Application
+# ---------------------------------------------------------
+
+training_app_name: "training-app"
+
+training_app_replicas: 1
+
+# CHANGE THIS BEFORE STEP 6
+github_username: "abdikanipd"
+
+training_app_image: "ghcr.io/{{ github_username }}/abdikani-training-app:latest"
+
+# ---------------------------------------------------------
+# Nginx
+# ---------------------------------------------------------
+
+nginx_replicas: 2

@@ -1,0 +1,115 @@
+---
+- name: Abdikani Kubernetes lab preflight
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars_files:
+    - ../group_vars/all.yml
+
+  tasks:
+
+    - name: Display project configuration
+      ansible.builtin.debug:
+        msg:
+          - "Namespace: {{ k8s_namespace }}"
+          - "Kubeconfig: {{ kubeconfig_path }}"
+          - "PostgreSQL instances: {{ postgres_instances }}"
+          - "Nginx replicas: {{ nginx_replicas }}"
+
+    - name: Check kubeconfig file
+      ansible.builtin.stat:
+        path: "{{ kubeconfig_path }}"
+      register: kubeconfig_file
+
+    - name: Ensure kubeconfig exists
+      ansible.builtin.assert:
+        that:
+          - kubeconfig_file.stat.exists
+        fail_msg: "Kubeconfig does not exist at {{ kubeconfig_path }}"
+
+    - name: Ensure kubeconfig is readable
+      ansible.builtin.assert:
+        that:
+          - kubeconfig_file.stat.readable
+        fail_msg: "Kubeconfig exists but is not readable by the current user."
+
+    - name: Read Kubernetes nodes
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig_path }}"
+        api_version: v1
+        kind: Node
+      register: cluster_nodes
+
+    - name: Ensure Kubernetes nodes exist
+      ansible.builtin.assert:
+        that:
+          - cluster_nodes.resources | length > 0
+        fail_msg: "No Kubernetes nodes could be retrieved."
+
+    - name: Display Kubernetes nodes
+      ansible.builtin.debug:
+        msg: >-
+          Node={{ item.metadata.name }}
+          Ready={{
+            item.status.conditions
+            | selectattr('type', 'equalto', 'Ready')
+            | map(attribute='status')
+            | first
+          }}
+      loop: "{{ cluster_nodes.resources }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"
+
+    - name: Read Kubernetes namespace
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig_path }}"
+        api_version: v1
+        kind: Namespace
+        name: "{{ k8s_namespace }}"
+      register: target_namespace
+
+    - name: Display namespace status
+      ansible.builtin.debug:
+        msg: >-
+          Namespace {{ k8s_namespace }}
+          exists={{ target_namespace.resources | length > 0 }}
+
+    - name: Read StorageClasses
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig_path }}"
+        api_version: storage.k8s.io/v1
+        kind: StorageClass
+      register: storage_classes
+
+    - name: Display available StorageClasses
+      ansible.builtin.debug:
+        msg: >-
+          StorageClasses={{
+            storage_classes.resources
+            | map(attribute='metadata.name')
+            | list
+          }}
+
+    - name: Ensure at least one StorageClass exists
+      ansible.builtin.assert:
+        that:
+          - storage_classes.resources | length > 0
+        fail_msg: >-
+          No StorageClass exists in the Kubernetes cluster.
+          PostgreSQL persistent storage cannot yet be provisioned.
+
+    - name: Read PersistentVolumes
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig_path }}"
+        api_version: v1
+        kind: PersistentVolume
+      register: persistent_volumes
+
+    - name: Display PersistentVolume count
+      ansible.builtin.debug:
+        msg: "PersistentVolumes found: {{ persistent_volumes.resources | length }}"
+
+    - name: Preflight passed
+      ansible.builtin.debug:
+        msg: "Abdikani Kubernetes lab preflight checks passed."

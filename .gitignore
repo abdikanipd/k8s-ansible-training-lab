@@ -1,0 +1,19 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+.env
+
+# Local generated files
+*.retry
+
+# Never publish kubeconfig/private keys
+.kube/
+*.pem
+*.key
+id_rsa
+id_ed25519
+
+# Optional:
+# Do not commit the real vault if this is a public training repo.
+group_vars/vault.yml

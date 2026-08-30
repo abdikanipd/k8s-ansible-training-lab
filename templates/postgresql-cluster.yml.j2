@@ -1,0 +1,62 @@
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+
+metadata:
+  name: {{ postgres_cluster_name }}
+  namespace: {{ k8s_namespace }}
+
+  labels:
+    app: training-db
+    project: abdikani-training-lab
+    managed-by: ansible
+
+spec:
+
+  instances: {{ postgres_instances | int }}
+
+  bootstrap:
+
+    initdb:
+
+      database: {{ postgres_database }}
+
+      owner: {{ postgres_app_user }}
+
+      secret:
+
+        name: training-db-app-secret
+
+  affinity:
+
+    enablePodAntiAffinity: true
+
+    topologyKey: kubernetes.io/hostname
+
+    podAntiAffinityType: preferred
+
+  storage:
+
+    storageClass: {{ postgres_storage_class }}
+
+    size: {{ postgres_storage_size }}
+
+  resources:
+
+    requests:
+
+      cpu: "100m"
+
+      memory: "256Mi"
+
+    limits:
+
+      cpu: "1000m"
+
+      memory: "1Gi"
+
+  postgresql:
+
+    parameters:
+
+      max_connections: "100"

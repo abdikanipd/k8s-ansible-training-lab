@@ -1,0 +1,120 @@
+---
+- name: Deploy PostgreSQL training cluster
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars_files:
+    - ../group_vars/all.yml
+    - ../group_vars/vault.yml
+
+  tasks:
+
+    - name: Display PostgreSQL configuration
+      ansible.builtin.debug:
+        msg:
+          - "Namespace: {{ k8s_namespace }}"
+          - "Cluster: {{ postgres_cluster_name }}"
+          - "Instances: {{ postgres_instances }}"
+          - "Database: {{ postgres_database }}"
+          - "User: {{ postgres_app_user }}"
+          - "StorageClass: {{ postgres_storage_class }}"
+          - "Storage per instance: {{ postgres_storage_size }}"
+
+    - name: Validate PostgreSQL instance count
+      ansible.builtin.assert:
+        that:
+          - postgres_instances | int >= 2
+        fail_msg: "This training lab requires at least 2 PostgreSQL instances."
+
+    - name: Ensure application database credential Secret exists
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig_path }}"
+        state: present
+
+        definition:
+
+          apiVersion: v1
+          kind: Secret
+
+          metadata:
+
+            name: training-db-app-secret
+            namespace: "{{ k8s_namespace }}"
+
+            labels:
+
+              app: training-db
+              managed-by: ansible
+
+          type: kubernetes.io/basic-auth
+
+          stringData:
+
+            username: "{{ postgres_app_user }}"
+
+            password: "{{ vault_postgres_app_password }}"
+
+      no_log: true
+
+    - name: Render CloudNativePG Cluster manifest
+      ansible.builtin.template:
+        src: "../templates/postgresql-cluster.yml.j2"
+        dest: "/tmp/{{ postgres_cluster_name }}-cluster.yml"
+        mode: "0600"
+
+    - name: Display rendered instance configuration
+      ansible.builtin.command:
+        cmd: >-
+          grep -E '^[[:space:]]*instances:'
+          /tmp/{{ postgres_cluster_name }}-cluster.yml
+      register: rendered_instances
+      changed_when: false
+
+    - name: Show rendered instance value
+      ansible.builtin.debug:
+        var: rendered_instances.stdout
+
+    - name: Create CloudNativePG PostgreSQL cluster
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig_path }}"
+        state: present
+        src: "/tmp/{{ postgres_cluster_name }}-cluster.yml"
+
+    - name: Wait for PostgreSQL cluster resource
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig_path }}"
+        api_version: postgresql.cnpg.io/v1
+        kind: Cluster
+        namespace: "{{ k8s_namespace }}"
+        name: "{{ postgres_cluster_name }}"
+      register: pg_cluster
+      until:
+        - pg_cluster.resources | length > 0
+      retries: 20
+      delay: 3
+
+    - name: Wait for all PostgreSQL instances to become ready
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig_path }}"
+        api_version: postgresql.cnpg.io/v1
+        kind: Cluster
+        namespace: "{{ k8s_namespace }}"
+        name: "{{ postgres_cluster_name }}"
+      register: pg_cluster_ready
+      until:
+        - pg_cluster_ready.resources | length > 0
+        - >
+          (pg_cluster_ready.resources[0].status.readyInstances
+          | default(0)
+          | int)
+          ==
+          (postgres_instances | int)
+      retries: 90
+      delay: 5
+
+    - name: PostgreSQL deployment complete
+      ansible.builtin.debug:
+        msg: >-
+          PostgreSQL cluster {{ postgres_cluster_name }}
+          is ready with {{ postgres_instances }} instances.

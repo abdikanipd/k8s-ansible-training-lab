@@ -1,0 +1,24 @@
+---
+- name: Configure Abdikani Kubernetes namespace
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars_files:
+    - ../group_vars/all.yml
+
+  tasks:
+
+    - name: Ensure abdikani namespace exists
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig_path }}"
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ k8s_namespace }}"
+            labels:
+              project: abdikani-training-lab
+              environment: training
+              managed-by: ansible

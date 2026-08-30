@@ -1,0 +1,65 @@
+---
+- name: Validate existing CloudNativePG operator
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars_files:
+    - ../group_vars/all.yml
+
+  tasks:
+
+    - name: Check CloudNativePG CRD
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig_path }}"
+        api_version: apiextensions.k8s.io/v1
+        kind: CustomResourceDefinition
+        name: clusters.postgresql.cnpg.io
+      register: cnpg_cluster_crd
+
+    - name: Ensure CloudNativePG Cluster CRD exists
+      ansible.builtin.assert:
+        that:
+          - cnpg_cluster_crd.resources | length == 1
+        fail_msg: "CloudNativePG Cluster CRD is not installed."
+
+    - name: Read existing Helm-managed CloudNativePG deployment
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig_path }}"
+        api_version: apps/v1
+        kind: Deployment
+        namespace: cnpg-system
+        name: cnpg-cloudnative-pg
+      register: cnpg_operator
+
+    - name: Ensure CloudNativePG operator deployment exists
+      ansible.builtin.assert:
+        that:
+          - cnpg_operator.resources | length == 1
+        fail_msg: >-
+          Expected Helm-managed deployment
+          cnpg-system/cnpg-cloudnative-pg was not found.
+
+    - name: Ensure CloudNativePG operator is available
+      ansible.builtin.assert:
+        that:
+          - >
+            (cnpg_operator.resources[0].status.availableReplicas
+            | default(0)
+            | int) >= 1
+        fail_msg: "CloudNativePG operator exists but is not ready."
+
+    - name: Display CloudNativePG operator image
+      ansible.builtin.debug:
+        msg: >-
+          CloudNativePG operator is ready.
+          Image={{
+            cnpg_operator.resources[0]
+            .spec.template.spec.containers[0].image
+          }}
+
+    - name: CloudNativePG validation complete
+      ansible.builtin.debug:
+        msg: >-
+          Existing Helm-managed CloudNativePG operator is healthy.
+          Ansible will use it but will not overwrite Helm-owned resources.
